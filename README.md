@@ -6,7 +6,7 @@ A Spring Boot REST API that **intentionally contains security vulnerabilities** 
 
 ## Tech Stack
 
-- Java 21
+- Java 25 (ML-DSA and ML-KEM are built into the JDK from Java 24)
 - Spring Boot 3.5.9
 - Spring Data JPA
 - H2 Database (in-memory)
@@ -24,6 +24,9 @@ A Spring Boot REST API that **intentionally contains security vulnerabilities** 
 | `/ping?host=` | GET | Ping endpoint (vulnerable to command injection) |
 | `/ping_secure?host=` | GET | Secure ping endpoint |
 | `/swagger-ui/index.html` | GET | Swagger API documentation |
+| `/crypto/legacy/...` | GET | Signatures and key exchange with non-post-quantum algorithms (reported by Snyk Code) |
+| `/crypto/interim/...` | GET | The same with interim algorithms (not reported, still quantum-vulnerable) |
+| `/crypto/pqc/...` | GET | The same with post-quantum algorithms (ML-DSA, ML-KEM) |
 
 ## Known Security Vulnerabilities
 
@@ -38,9 +41,22 @@ The `/ping` endpoint is vulnerable to OS command injection, allowing attackers t
 ### 3. Vulnerable Dependencies
 - **Log4j 2.14.0** - Affected by Log4Shell (CVE-2021-44228)
 
+### 4. Non-Post-Quantum Cryptography
+Snyk Code reports public-key cryptography that the NSA's December 2026 post-quantum advisory lists as migration targets, as low severity `java/NonPqcEncryption` findings ([release note](https://updates.snyk.io/snyk-code-now-reports-cryptography-that-needs-a-post-quantum-migration-plan/)). Three controllers show the same operations at each stage of a migration:
+
+| Step | Controller | Signatures | Key exchange | Snyk Code |
+|------|------------|------------|--------------|-----------|
+| 1. Legacy | `LegacyCryptoController` | RSA 2048, EC P-256, DSA, Ed25519 | DH 2048 | Reported (7 findings) |
+| 2. Interim | `InterimCryptoController` | RSA 3072, EC P-384 | ECDH P-384 | Not reported, still quantum-vulnerable |
+| 3. Post-quantum | `PostQuantumCryptoController` | ML-DSA-87 (FIPS 204) | ML-KEM-1024 (FIPS 203) | Not reported |
+
+Step 2 clears the findings without completing the migration: Shor's algorithm breaks RSA and elliptic-curve cryptography at any key size. Step 3 uses the NIST post-quantum standards built into the JDK from Java 24, at the CNSA 2.0 parameter sets. The trade-off is size: an ML-DSA-87 signature is about 4.6 KB, compared with 256 bytes for RSA 2048.
+
+Each endpoint returns only public values (key and signature sizes, whether the signature verifies, whether both parties derived the same secret).
+
 ## Prerequisites
 
-- Java 21+
+- Java 25+
 - Maven 3.6+
 
 ## How to Run
